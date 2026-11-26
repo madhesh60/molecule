@@ -22,6 +22,8 @@ What the engine adds on top of the `core/` functions:
     before a read, throttled to one cheap `stat()` pass every few seconds.
   * **Honest accounting** — every token returned to the caller is recorded.
   * **Learning hooks** — chunks fetched together bond together.
+  * **The promise audit** — a `useful` vote on a question answered by
+    `context()` records whether that chunk was in the promised set.
   * **Latency metrics** for every operation.
 """
 from __future__ import annotations
@@ -37,8 +39,13 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from molecule.config import MoleculeConfig, load_config
+from molecule.core import audit, telemetry
 from molecule.core import bonds as bonds_mod
-from molecule.core import telemetry
+from molecule.core.conformal import (
+    active_calibration,
+    calibrate_from_feedback,
+    calibrate_from_queries,
+)
 from molecule.core.context import build_context
 from molecule.core.doctor import run_doctor
 from molecule.core.embedder import embedder_name
@@ -66,6 +73,7 @@ from molecule.db import get_connection, init_schema, schema_version
 _log = logging.getLogger("molecule")
 
 _MAX_QUERY_CHARS = 2000
+_AUDIT_WINDOW_S = 3600.0      # a vote can confirm a promise made up to an hour earlier
 F = TypeVar("F", bound=Callable[..., Any])
 
 
@@ -102,6 +110,9 @@ class Molecule:
         self._metrics = Metrics()
         self._recent_fetches: deque[tuple[float, str]] = deque(maxlen=64)
         self._recent_useful: deque[tuple[float, str]] = deque(maxlen=64)
+        # (time, question, promised ids, category, coverage) of recent contexts
+        self._recent_promises: deque[tuple[float, str, frozenset[str], str, float]] = deque(
+            maxlen=64)
         self._last_sync_check = 0.0
         self._closed = False
 
@@ -167,6 +178,27 @@ class Molecule:
     @staticmethod
     def _clean_query(query: str) -> str:
         return (query or "").strip()[:_MAX_QUERY_CHARS]
+
+    @staticmethod
+    def _audit_key(query: str) -> str:
+        return " ".join(query.lower().split())
+
+    def _remember_promise(self, query: str, result: dict) -> None:
+        promise = result.get("promise", {})
+        if promise.get("method") == "conformal":
+            self._recent_promises.append((
+                time.monotonic(), self._audit_key(query), frozenset(promise["set"]),
+                promise["category"], float(promise["coverage"]),
+            ))
+
+    def _audit_vote(self, chunk_id: str, query: str) -> None:
+        """A useful vote on a question `context()` answered: was it in the set?"""
+        key, now = self._audit_key(query), time.monotonic()
+        for ts, asked, promised, category, coverage in reversed(self._recent_promises):
+            if asked == key and now - ts <= _AUDIT_WINDOW_S:
+                audit.record(self._conn, telemetry.session_id(), key, category, coverage,
+                             chunk_id in promised)
+                return
 
     # --- Context / chunks --------------------------------------------------------
 
@@ -237,14 +269,17 @@ class Molecule:
         budget: int | None = None,
         compress: bool = True,
         include_memories: bool = True,
+        coverage: float | None = None,
     ) -> dict:
         """One call instead of index → search → fetch: the best context for
-        `query` that fits in `budget` tokens, with provenance per item."""
+        `query` that fits in `budget` tokens, with provenance per item and a
+        `promise` saying whether the calibrated coverage target was met."""
         query = self._clean_query(query)
         if not query:
             return {"error": "empty query"}
         result = build_context(query, self._conn, self._config, budget, compress,
-                               include_memories)
+                               include_memories, coverage)
+        self._remember_promise(query, result)
         baseline = self._baseline_for(set(result["sources"]))
         telemetry.record_usage(self._conn, result["tokens_used"], baseline, "context")
         return result
@@ -313,8 +348,10 @@ class Molecule:
     def feedback(self, chunk_id: str, useful: bool, query: str = "") -> dict:
         """Tell the router whether a chunk was useful for a query. The effect
         is strongest on similar future queries and bounded everywhere."""
-        result = record_feedback(chunk_id, useful, self._clean_query(query), self._conn,
-                                 self._config)
+        query = self._clean_query(query)
+        result = record_feedback(chunk_id, useful, query, self._conn, self._config)
+        if useful and query and "error" not in result:
+            self._audit_vote(chunk_id, query)
         if useful and "error" not in result:
             # Two chunks that both helped in the same short window belong together.
             partners = self._recent_partners(self._recent_useful, [chunk_id])
@@ -327,6 +364,14 @@ class Molecule:
         """What the router has learned: votes, weights and learned bonds."""
         return {**feedback_stats(self._conn), **bonds_mod.bond_stats(self._conn)}
 
+    @_operation("calibrate", fresh=True)
+    def calibrate(self, queries: list | None = None) -> dict:
+        """Fit this store's coverage calibration — on labeled questions when
+        given (eval formats), otherwise on the agent's own `useful` votes."""
+        if queries:
+            return calibrate_from_queries(self._conn, self._config, queries)
+        return calibrate_from_feedback(self._conn, self._config)
+
     @_operation("bonds")
     def bonds(self, chunk_id: str) -> list[dict]:
         """Chunks bonded to `chunk_id` (cross-references, continuations, co-use)."""
@@ -336,8 +381,11 @@ class Molecule:
 
     @_operation("stats")
     def stats(self) -> dict:
-        """Live token savings for this session and for the store's lifetime."""
-        return telemetry.get_stats(self._conn, self._config.cost_per_mtok_usd)
+        """Live token savings for this session and for the store's lifetime,
+        and whether the coverage promise is holding in use."""
+        stats = telemetry.get_stats(self._conn, self._config.cost_per_mtok_usd)
+        stats["promise_audit"] = audit.summary(self._conn)
+        return stats
 
     @_operation("health")
     def health(self) -> dict:
@@ -349,6 +397,7 @@ class Molecule:
             "SELECT COUNT(*) FROM memories WHERE status='active'"
         ).fetchone()[0]
         states = source_states(self._conn)
+        calibration = active_calibration(self._conn, self._config)
         return {
             "status": "ok",
             "version": __version__,
@@ -360,6 +409,7 @@ class Molecule:
             "stale_sources": [s["source"] for s in states if s["state"] != "fresh"],
             "embedding_model": self._config.embedding_model,
             "embedding_id": embedder_name(self._config),
+            "calibration": calibration.public() if calibration else None,
             "tokenizer": tokenizer_name(),
             "metrics": self._metrics.snapshot(),
         }

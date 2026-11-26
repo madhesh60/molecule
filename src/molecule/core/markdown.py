@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _LIST_ITEM_RE = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+\S")
 _TABLE_LINE_RE = re.compile(r"^\s*\|")
@@ -52,6 +53,23 @@ class FenceTracker:
         ):
             self._fence = None
         return True
+
+
+def inline_headings(text: str) -> list[str]:
+    """Headings written inside a chunk body, outside code fences.
+
+    They come from sections merged into a neighbour and from headings deeper
+    than the split depth. They are headings all the same: the heading
+    signal and cross-reference resolution must see them."""
+    fence = FenceTracker()
+    found: list[str] = []
+    for line in text.split("\n"):
+        if fence.feed(line):
+            continue
+        match = HEADING_RE.match(line)
+        if match:
+            found.append(match.group(2).strip())
+    return found
 
 
 @dataclass(frozen=True)

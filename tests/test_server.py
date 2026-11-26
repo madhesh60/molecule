@@ -24,7 +24,7 @@ EXPECTED_TOOLS = {
     "mol_context", "mol_load_index", "mol_search", "mol_fetch", "mol_ingest", "mol_sync",
     "mol_list_sources", "mol_remove_source", "mol_feedback", "mol_feedback_stats",
     "mem_write", "mem_search", "mem_extract", "mol_forget", "mem_merge_duplicates",
-    "mol_eval", "mol_health", "mol_stats",
+    "mol_eval", "mol_health", "mol_stats", "mol_calibrate",
 }
 
 

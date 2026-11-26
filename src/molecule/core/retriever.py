@@ -30,6 +30,7 @@ from molecule.core.bonds import related_for
 from molecule.core.cache import versioned
 from molecule.core.embed_text import build_embedding_text
 from molecule.core.embedder import embed_query, embedder_for, vector_is_current
+from molecule.core.markdown import inline_headings
 from molecule.core.passages import passage_embedding_texts, split_passages
 from molecule.core.scoring import (
     LexicalIndex,
@@ -254,7 +255,8 @@ def _chunk_corpus(conn: sqlite3.Connection, config: MoleculeConfig | None = None
             offset += count
         heading_path = json.loads(r["heading_path"])
         heading = " ".join(heading_path)
-        headings[r["chunk_id"]] = heading
+        # Headings inside the body (merged sections, deeper levels) are headings too.
+        headings[r["chunk_id"]] = " ".join([heading, *inline_headings(r["content"])])
         # Lexical search covers heading + summary + content — headings are strong signals.
         docs[r["chunk_id"]] = f"{heading} {r['summary'] or ''} {r['content']}"
 
@@ -381,9 +383,14 @@ def _dense_scores(corpus: ChunkCorpus, query_vector: np.ndarray, passage_weight:
     return dense
 
 
-def score_chunks(query: str, conn: sqlite3.Connection, config: MoleculeConfig) -> ChunkScores:
+def score_chunks(
+    query: str, conn: sqlite3.Connection, config: MoleculeConfig, use_feedback: bool = True
+) -> ChunkScores:
     """Score every chunk against a query. The single source of ranking truth —
-    search, the context compiler and the eval harness all go through here."""
+    search, the context compiler and the eval harness all go through here.
+
+    `use_feedback=False` ignores what the router learned: a calibration must
+    not grade the ranker on the very votes that trained it."""
     corpus = chunk_corpus(conn, config)
     query_vector = embed_query(query, embedder_for(config), config.chunk_embed_tokens)
     terms, aliases = query_terms(query, corpus.lexical)
@@ -395,8 +402,10 @@ def score_chunks(query: str, conn: sqlite3.Connection, config: MoleculeConfig) -
         dense = np.zeros(n, dtype=np.float32)
     keyword = lexical_scores(terms, corpus.lexical, config.query_expansion, aliases)
     heading = heading_scores(terms, corpus.lexical, config.query_expansion, aliases)
-    learned = feedback_mod.learned_weights(conn, config, corpus.ids, corpus.prior_weight,
-                                           query_vector)
+    learned = (
+        feedback_mod.learned_weights(conn, config, corpus.ids, corpus.prior_weight, query_vector)
+        if use_feedback else np.ones(n, dtype=np.float32)
+    )
     base = (
         config.emb_weight * dense
         + config.keyword_weight * keyword
@@ -422,6 +431,11 @@ def relevance_label(evidence: float, config: MoleculeConfig) -> str:
     return "low"
 
 
+def chunk_relevance(scores: ChunkScores, row: int, config: MoleculeConfig) -> str:
+    """high / medium / low for one chunk of a scored query."""
+    return relevance_label(relevance_evidence(scores.dense[row], scores.keyword[row]), config)
+
+
 def _chunk_reason(scores: ChunkScores, row: int, config: MoleculeConfig) -> str:
     reason = f"similarity: {scores.dense[row]:.2f}"
     if scores.keyword[row] > 0:
@@ -436,7 +450,6 @@ def _chunk_reason(scores: ChunkScores, row: int, config: MoleculeConfig) -> str:
 
 def _chunk_result(scores: ChunkScores, row: int, config: MoleculeConfig) -> dict:
     corpus = scores.corpus
-    evidence = relevance_evidence(scores.dense[row], scores.keyword[row])
     summary = corpus.summaries[row]
     if len(summary) > _SUMMARY_CHARS:
         summary = summary[: _SUMMARY_CHARS - 1].rstrip() + "…"
@@ -445,7 +458,7 @@ def _chunk_result(scores: ChunkScores, row: int, config: MoleculeConfig) -> dict
         "type": "chunk",
         "summary": summary,
         "score": round(float(scores.final[row]), 4),
-        "relevance": relevance_label(evidence, config),
+        "relevance": chunk_relevance(scores, row, config),
         "tokens": int(corpus.token_counts[row]),
         "reason": _chunk_reason(scores, row, config),
     }

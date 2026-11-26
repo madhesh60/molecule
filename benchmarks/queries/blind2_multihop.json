@@ -1,0 +1,8 @@
+[
+  {"query": "how do I add a new table as a source and which alert tells me its sync is stuck", "answers": ["expected daily row count", "20 GB"]},
+  {"query": "a dashboard shows wrong numbers: what do I do first and how many days does the backfill process at once", "answers": ["make banner", "four concurrent days"]},
+  {"query": "how is personal data masked and how do we prove it was removed when a user asks to be forgotten", "answers": ["salted hash", "proof-of-deletion"]},
+  {"query": "when does the nightly batch start and how stale may a tier 1 mart be", "answers": ["02:00 UTC", "6 hours old"]},
+  {"query": "what does a full refresh of the events fact table cost and how much may one interactive query scan", "answers": ["$400", "2 TB"]},
+  {"query": "how do I retire a model and how long is raw data kept", "answers": ["deprecated: true", "400 days"]}
+]

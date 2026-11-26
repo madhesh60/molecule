@@ -1,0 +1,14 @@
+[
+  {"query": "how do I make sourdough bread at home", "kind": "far"},
+  {"query": "who painted the mona lisa", "kind": "far"},
+  {"query": "what is the capital of australia", "kind": "far"},
+  {"query": "how do I change a flat car tyre", "kind": "far"},
+  {"query": "explain how vaccines train the immune system", "kind": "far"},
+  {"query": "what are good exercises for lower back pain", "kind": "far"},
+  {"query": "what is the yearly budget of the data platform team", "kind": "near"},
+  {"query": "which business intelligence tool licence do we pay for", "kind": "near"},
+  {"query": "how do I order a new laptop for a data engineer", "kind": "near"},
+  {"query": "what is the salary band for an analytics engineer", "kind": "near"},
+  {"query": "which cloud region is the warehouse hosted in", "kind": "near"},
+  {"query": "how do I reset my password for the Airflow web interface", "kind": "near"}
+]

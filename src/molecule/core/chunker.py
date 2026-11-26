@@ -11,7 +11,9 @@ Pipeline:  headings → sections → split the big ones → merge the tiny ones.
     code block is re-fenced, a split paragraph breaks on sentences with one
     sentence of overlap. Every part is still valid markdown.
   * **Tiny sections** (< min_chunk_tokens) are merged into the previous
-    sibling under the same parent heading.
+    sibling under the same parent heading. The merged section keeps its
+    heading as a line in the body — dropping it (as 0.2 did) threw away the
+    author's own name for the topic.
 
 Chunk bodies keep the author's formatting byte-for-byte unless a block had
 to be cut. Heading paths are unique within a file, so chunk ids never
@@ -25,6 +27,7 @@ from pathlib import Path
 
 from molecule.config import MoleculeConfig
 from molecule.core.markdown import (
+    HEADING_RE,
     Block,
     FenceTracker,
     code_fence_parts,
@@ -36,10 +39,10 @@ from molecule.core.markdown import (
 from molecule.core.tokens import count_tokens, split_by_tokens
 from molecule.db import content_hash
 
-# Bump when chunk boundaries change for the same input, so stores re-chunk.
-CHUNKER_VERSION = 2
+# Bump when chunk boundaries or bodies change for the same input, so stores re-chunk.
+CHUNKER_VERSION = 3
 
-_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+_HEADING_RE = HEADING_RE
 _ALWAYS_COMMENT_RE = re.compile(r"<!--\s*always_include\s*-->", re.IGNORECASE)
 _FRONT_MATTER_FLAG_RE = re.compile(r"^always_include:\s*true\s*$", re.IGNORECASE | re.MULTILINE)
 _INLINE_CODE_RE = re.compile(r"`[^`]*`")
@@ -269,9 +272,15 @@ def _merge_small(sections: list[RawSection], min_tokens: int) -> list[RawSection
             and merged[-1].always_include == sec.always_include
         ):
             prev = merged[-1]
+            body = sec.content
+            if sec.part == 0:
+                # A whole section keeps its heading; a later part of a split
+                # section continues its predecessor and has no heading of its own.
+                level = min(6, len(sec.heading_path))
+                body = f"{'#' * level} {sec.heading_path[-1]}\n{body}"
             merged[-1] = RawSection(
                 heading_path=prev.heading_path,
-                content=prev.content + _BLOCK_JOIN + sec.content,
+                content=prev.content + _BLOCK_JOIN + body,
                 always_include=prev.always_include or sec.always_include,
                 part=prev.part,
             )

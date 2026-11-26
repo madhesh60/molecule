@@ -77,6 +77,30 @@ def test_context_json_respects_budget(indexed):
     assert data["tokens_used"] <= 90
 
 
+def test_context_reports_the_promise(indexed):
+    result = indexed("context", "how do I roll back a release")
+    assert "— promise: no coverage calibration" in result.output
+
+
+def test_calibrate_then_context_keeps_a_promise(indexed, tmp_path):
+    questions = [{"query": q, "answer": a} for q, a in [
+        ("how do I ship to production", "deployctl ship"),
+        ("how do I undo a release", "deployctl rollback"),
+        ("how should a schema change be done", "expand and contract"),
+        ("what format are logs in", "structured JSON"),
+    ]] * 6
+    (tmp_path / "labeled.json").write_text(json.dumps(questions), encoding="utf-8")
+    assert "✓ Calibrated on" in indexed("calibrate", "labeled.json").output
+    result = indexed("context", "how do I roll back a release")
+    assert "90% coverage" in result.output and "— kept" in result.output
+    assert "Promise:  calibrated (labeled" in indexed("health").output
+
+
+def test_calibrate_needs_a_source(indexed):
+    result = indexed("calibrate", ok=False)
+    assert result.exit_code == 1 and "--from-feedback" in result.output
+
+
 def test_index_and_sources_and_remove(indexed):
     index = json.loads(indexed("index", "--max-tokens", "120").output)
     assert "toc" in index[0]

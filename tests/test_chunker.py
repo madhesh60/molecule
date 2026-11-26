@@ -179,6 +179,30 @@ def test_tiny_sections_merge_into_previous_sibling():
     assert sections[0].content.endswith("tiny")
 
 
+def test_a_merged_section_keeps_its_heading():
+    """0.2 dropped the heading of a merged section: its title words vanished
+    from keyword search, heading match and the embedding."""
+    text = ("# Top\n\n## A\n\n" + "long enough body " * 30
+            + "\n\n## Dashboard performance\n\nSlow ones move to an extract.\n")
+    sections = chunk_text(text, MoleculeConfig(min_chunk_tokens=50))
+    assert len(sections) == 1
+    assert "\n\n## Dashboard performance\nSlow ones move to an extract." in sections[0].content
+
+
+def test_a_merged_continuation_part_gets_no_heading():
+    body = "This sentence is part of a long section body. " * 40
+    text = f"# Top\n\n## Long\n\n{body}\n\nTail.\n"
+    sections = chunk_text(text, MoleculeConfig(max_chunk_tokens=200, min_chunk_tokens=50))
+    assert all("## Long §" not in s.content for s in sections)
+
+
+def test_inline_headings_skip_code_fences():
+    from molecule.core.markdown import inline_headings
+
+    text = "Intro.\n\n#### Example\n\n```bash\n# not a heading\n```\n\n### 7.3 Dashboards\nBody."
+    assert inline_headings(text) == ["Example", "7.3 Dashboards"]
+
+
 def test_top_level_sections_never_merge():
     sections = chunk_text("# A\n\ntiny a\n\n# B\n\ntiny b\n", MoleculeConfig())
     assert [s.heading_path for s in sections] == [["A"], ["B"]]

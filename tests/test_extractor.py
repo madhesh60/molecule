@@ -16,7 +16,9 @@ def conn(tmp_path):
 
 @pytest.fixture
 def config(tmp_path):
-    return MoleculeConfig(db_path=tmp_path / ".molecule" / "store.db")
+    # Hermetic like the rest of the suite: no model download, no network.
+    return MoleculeConfig(db_path=tmp_path / ".molecule" / "store.db",
+                          embedding_model="hashing", auto_sync=False)
 
 
 def test_direct_statement_high_confidence():

@@ -24,7 +24,7 @@ Relevance labels on the same document: 49/52 real questions were answered (not l
 | Query set | n | Top-3 (0.1 → 0.2) | Top-1 | MRR |
 |---|---|---|---|---|
 | AGENTS.md — direct questions | 20 | 100.0% → **100.0%** | 100.0% → **100.0%** | 1.00 → **1.00** |
-| AGENTS.md — paraphrased | 12 | 100.0% → **91.7%** | 66.7% → **58.3%** | 0.81 → **0.74** |
+| AGENTS.md — paraphrased | 12 | 100.0% → **91.7%** | 66.7% → **50.0%** | 0.81 → **0.70** |
 | Handbook — direct questions | 48 | 100.0% → **100.0%** | 95.8% → **100.0%** | 0.98 → **1.00** |
 | Handbook — paraphrased | 48 | 54.2% → **87.5%** | 41.7% → **72.9%** | 0.50 → **0.81** |
 
@@ -32,9 +32,9 @@ Relevance labels on the same document: 49/52 real questions were answered (not l
 
 | Variant | AGENTS.md — direct questions | AGENTS.md — paraphrased | Handbook — direct questions | Handbook — paraphrased |
 |---|---|---|---|---|
-| full hybrid | 100.0% / 100.0% | 91.7% / 58.3% | 100.0% / 100.0% | 87.5% / 72.9% |
+| full hybrid | 100.0% / 100.0% | 91.7% / 50.0% | 100.0% / 100.0% | 87.5% / 72.9% |
 | − keyword signal | 100.0% / 100.0% | 50.0% / 16.7% | 100.0% / 100.0% | 81.2% / 58.3% |
-| − heading boost | 100.0% / 95.0% | 75.0% / 33.3% | 100.0% / 100.0% | 87.5% / 75.0% |
+| − heading boost | 100.0% / 100.0% | 75.0% / 33.3% | 100.0% / 100.0% | 87.5% / 75.0% |
 | − query expansion | 100.0% / 100.0% | 58.3% / 33.3% | 100.0% / 100.0% | 87.5% / 72.9% |
 | dense only | 95.0% / 80.0% | 50.0% / 8.3% | 100.0% / 97.9% | 81.2% / 58.3% |
 | lexical only | 100.0% / 95.0% | 75.0% / 50.0% | 100.0% / 100.0% | 58.3% / 41.7% |

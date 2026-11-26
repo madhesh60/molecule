@@ -8,6 +8,8 @@ from __future__ import annotations
 import sqlite3
 
 from molecule.config import MoleculeConfig
+from molecule.core import audit
+from molecule.core.conformal import active_calibration
 from molecule.core.embedder import EmbeddingUnavailableError, embedder_for, embedder_name
 from molecule.core.sync import source_states
 from molecule.core.tokens import tokenizer_name
@@ -90,6 +92,22 @@ def run_doctor(conn: sqlite3.Connection, config: MoleculeConfig) -> dict:
     ).fetchone()[0]
     checks.append(_check("memory expiry", True,
                          f"{expired} expired fact(s) pending cleanup" if expired else "clean"))
+
+    calibration = active_calibration(conn, config)
+    checks.append(_check(
+        "coverage calibration", True,
+        f"{calibration.source}, {calibration.n} questions" if calibration
+        else "none for these settings — mol_context uses the ratio rule; "
+             "run `molecule calibrate`",
+    ))
+    observed = audit.summary(conn)
+    checks.append(_check(
+        "coverage promise holds in use", not observed["verdict"].startswith("below"),
+        f"{observed['verdict']}"
+        + (f" ({observed['observed_coverage']:.0%} observed of {observed['promised_coverage']:.0%}"
+           f" promised, {observed['observations']} questions)"
+           if observed["observations"] else ""),
+    ))
 
     failed = [c["check"] for c in checks if not c["ok"]]
     return {"healthy": not failed, "failed": failed, "checks": checks}

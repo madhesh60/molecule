@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # Tables whose writes can change a search result, and the columns that matter.
 # `None` means "any column".
@@ -234,9 +234,32 @@ def _migrate_v2(conn: sqlite3.Connection) -> None:
     _create_generation_triggers(conn)
 
 
+def _migrate_v3(conn: sqlite3.Connection) -> None:
+    """Molecule 0.3: the coverage promise — the store's own calibration and
+    the audit of whether the promise holds in use (core/conformal.py, audit.py)."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS calibration (
+            key          TEXT PRIMARY KEY,   -- embedder + ranking-settings signature
+            gold_scores  TEXT NOT NULL,      -- JSON {category: [sorted scores]}
+            source       TEXT NOT NULL,      -- labeled | feedback
+            created_at   TEXT NOT NULL
+        )""")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS promise_audit (
+            session_id  TEXT NOT NULL,
+            query       TEXT NOT NULL,
+            category    TEXT NOT NULL,       -- high | medium | pooled
+            coverage    REAL NOT NULL,       -- the target that was promised
+            covered     INTEGER NOT NULL,    -- 1 if a chunk the agent found useful was in the set
+            ts          TEXT NOT NULL,
+            PRIMARY KEY (session_id, query)
+        )""")
+
+
 MIGRATIONS: tuple[tuple[int, Callable[[sqlite3.Connection], None]], ...] = (
     (1, _migrate_v1),
     (2, _migrate_v2),
+    (3, _migrate_v3),
 )
 
 

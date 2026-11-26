@@ -85,13 +85,15 @@ def _safe(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
 
 @mcp.tool()
 @_safe
-async def mol_context(query: str, budget: int = 0) -> dict:
+async def mol_context(query: str, budget: int = 0, coverage: float | None = None) -> dict:
     """One-call context: the most relevant doc sections (and remembered facts)
     for `query`, compiled to fit `budget` tokens (0 = default budget).
     Returns ready-to-paste `context`, per-item provenance, a `confidence`
-    label and anything `omitted` for lack of room. Prefer this over
-    search+fetch when you just need the answer material."""
-    return get_engine().context(query, budget or None)
+    label, anything `omitted` for lack of room, and a `promise`: with a
+    calibration, the sections are chosen so the answer is in the context
+    with probability ≥ `coverage` (default 0.9); `promise.kept` says whether
+    they all fit. Prefer this over search+fetch when you need the material."""
+    return get_engine().context(query, budget or None, coverage=coverage)
 
 
 @mcp.tool()
@@ -163,6 +165,16 @@ async def mol_feedback(chunk_id: str, useful: bool, query: str = "") -> dict:
     Pass the query: the lesson then applies to similar future questions
     instead of to every question. Bounded — one vote can never dominate."""
     return get_engine().feedback(chunk_id, useful, query)
+
+
+@mcp.tool()
+@_safe
+async def mol_calibrate(queries: list[dict] | None = None) -> dict:
+    """Fit the coverage promise of mol_context to *this* store. With
+    `queries` ({query, answer} or {query, expected_chunk_id}), on those;
+    without, on the questions you marked useful with mol_feedback. Needs at
+    least 20 usable questions."""
+    return get_engine().calibrate(queries)
 
 
 @mcp.tool()

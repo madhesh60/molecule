@@ -72,6 +72,14 @@ def _fresh_caches():
     cache.clear()
 
 
+@pytest.fixture(autouse=True)
+def _no_shipped_calibration(monkeypatch):
+    """Tests decide their own calibration; package data must not leak in."""
+    from molecule.core import conformal
+
+    monkeypatch.setattr(conformal, "shipped_calibrations", lambda: {})
+
+
 def make_config(tmp_path: Path, **overrides) -> MoleculeConfig:
     """Hermetic config: hashing embedder, no background freshness checks."""
     settings = {"embedding_model": "hashing", "auto_sync": False, **overrides}

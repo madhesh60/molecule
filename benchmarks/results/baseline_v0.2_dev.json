@@ -1,0 +1,63 @@
+{
+  "agents_main": {
+    "n": 20,
+    "hit_at_1": 1.0,
+    "hit_at_3": 1.0,
+    "mrr_at_10": 1.0,
+    "misses_at_3": [],
+    "chunks": 28
+  },
+  "agents_adversarial": {
+    "n": 12,
+    "hit_at_1": 0.5,
+    "hit_at_3": 0.9167,
+    "mrr_at_10": 0.7014,
+    "misses_at_3": [
+      "which functions can an agent actually call over the wire"
+    ],
+    "chunks": 28
+  },
+  "handbook_direct": {
+    "n": 48,
+    "hit_at_1": 1.0,
+    "hit_at_3": 1.0,
+    "mrr_at_10": 1.0,
+    "misses_at_3": [],
+    "chunks": 55
+  },
+  "handbook_paraphrase": {
+    "n": 48,
+    "hit_at_1": 0.7292,
+    "hit_at_3": 0.875,
+    "mrr_at_10": 0.8105,
+    "misses_at_3": [
+      "I just joined, what do I run to get the app going on my laptop",
+      "how quickly should I look at a teammate's change after they ask me",
+      "what share of my new code has to be exercised by automated checks",
+      "how do I ship something switched off and turn it on for a few customers first",
+      "the site is down right now, what are the first things I should do",
+      "how much time are we allowed to spend cleaning up old messy code"
+    ],
+    "chunks": 55
+  },
+  "firmware_direct": {
+    "n": 26,
+    "hit_at_1": 1.0,
+    "hit_at_3": 1.0,
+    "mrr_at_10": 1.0,
+    "misses_at_3": [],
+    "chunks": 27
+  },
+  "firmware_paraphrase": {
+    "n": 26,
+    "hit_at_1": 0.4231,
+    "hit_at_3": 0.8846,
+    "mrr_at_10": 0.6337,
+    "misses_at_3": [
+      "how much water makes the little seesaw in the rain collector flip over once",
+      "if the wireless connection is dead for a month, are the measurements lost",
+      "what does the unit do by itself when the base station stops answering"
+    ],
+    "chunks": 27
+  }
+}

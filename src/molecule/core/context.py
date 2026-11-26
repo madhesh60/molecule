@@ -40,21 +40,21 @@ import numpy as np
 
 from molecule.config import MoleculeConfig
 from molecule.core.bonds import neighbors
+from molecule.core.conformal import POOL_SIZE, Calibration, active_calibration, conformity
 from molecule.core.embedder import Embedder, embedder_for
 from molecule.core.markdown import FenceTracker
 from molecule.core.passages import join_passages, passage_embedding_texts, split_passages
 from molecule.core.retriever import (
     ChunkScores,
     _chunk_reason,
-    relevance_evidence,
-    relevance_label,
+    chunk_relevance,
     score_chunks,
     score_memories,
 )
 from molecule.core.scoring import tokenize
 from molecule.core.tokens import count_tokens, split_by_tokens
 
-_POOL_SIZE = 12                 # how far down the ranking the compiler looks
+_POOL_SIZE = POOL_SIZE          # how far down the ranking the compiler looks
 _MEMORY_BUDGET_SHARE = 0.15     # at most this share of the budget goes to memories
 _SEPARATOR = "\n\n"
 _SEPARATOR_TOKENS = 2
@@ -297,11 +297,71 @@ def _memory_items(
     return items
 
 
+def _promise(
+    scores: ChunkScores, promised: list[int], pack: _Pack, omitted: list[dict],
+    method: str, coverage: float, calibration: Calibration | None, used: str, bar: float,
+) -> dict:
+    """What the agent may rely on: was the conformal set delivered whole?"""
+    if method == "best-guess":
+        return {"method": method, "kept": False,
+                "why": "no section clearly covers this question, so no coverage is promised"}
+    if method == "ratio" or calibration is None:
+        return {"method": "ratio", "kept": None,
+                "why": "no coverage calibration for these settings — run `molecule calibrate`"}
+    ids = [scores.corpus.ids[r] for r in promised]
+    whole = {item.id for item in pack.items if not item.compressed}
+    twins = {o["id"] for o in omitted if o["why"].startswith("near-duplicate")}
+    missing = [cid for cid in ids if cid not in whole and cid not in twins]
+    out: dict = {
+        "method": method,
+        "coverage": coverage,
+        "kept": not missing,
+        "set": ids,
+        "set_tokens": int(sum(scores.corpus.token_counts[r] for r in promised)),
+        "category": used,
+        "bar": round(bar, 4),
+        **calibration.public(),
+    }
+    if missing:
+        out["not_delivered"] = missing
+        out["why"] = ("the promised set does not fit this budget whole — call again with a "
+                      "budget above set_tokens, or fetch the ids in not_delivered")
+    return out
+
+
 def _assemble(pack: _Pack, memories: list[_Item]) -> str:
     blocks = [item.text for item in pack.items]
     if memories:
         blocks.append("Remembered facts:\n" + "\n".join(m.text for m in memories))
     return _SEPARATOR.join(blocks)
+
+
+def _gate(
+    scores: ChunkScores, order: list[int], config: MoleculeConfig,
+    calibration: Calibration | None, coverage: float,
+) -> tuple[str, list[int], float, str, str]:
+    """Which chunks have earned a place: (confidence, eligible rows, bar,
+    method, calibration category).
+
+    With a calibration for these settings, the bar is the conformal one for
+    the question's category: every candidate whose score relative to the
+    leader is at least τ, so the set holds the answer with probability
+    ≥ `coverage`. Without one, 0.2's rule (≥ context_min_score_ratio of the
+    leader). When even the leader has low evidence, only that one best guess
+    is eligible."""
+    top = order[0]
+    confidence = chunk_relevance(scores, top, config)
+    if confidence == "low":
+        return confidence, [top], 1.0, "best-guess", ""
+    pool = order[:_POOL_SIZE]
+    ratios = conformity(scores, pool)
+    if calibration is not None and coverage > 0:
+        bar, used = calibration.bar(coverage, confidence)
+        if bar is not None:
+            eligible = [r for r, v in zip(pool, ratios) if v >= bar]
+            return confidence, eligible, bar, "conformal", used
+    ratio = config.context_min_score_ratio
+    return confidence, [r for r, v in zip(pool, ratios) if v >= ratio], ratio, "ratio", ""
 
 
 def build_context(
@@ -311,17 +371,23 @@ def build_context(
     budget: int | None = None,
     compress: bool = True,
     include_memories: bool = True,
+    coverage: float | None = None,
 ) -> dict:
     """Compile the best context for `query` that fits in `budget` tokens.
 
+    `coverage` (default `context_coverage`) is the target probability that
+    the context contains the answering section; 0 turns the promise off.
     `compress=False` only ever includes whole chunks (no excerpts)."""
     budget = max(_MIN_BUDGET, int(budget or config.context_budget))
+    coverage = config.context_coverage if coverage is None else float(coverage)
+    coverage = min(max(coverage, 0.0), 0.99)
     scores = score_chunks(query, conn, config)
     corpus = scores.corpus
     order = [int(r) for r in scores.order()]
     pack = _Pack(budget)
     omitted: list[dict] = []
     packed: list[int] = []
+    calibration = active_calibration(conn, config) if coverage > 0 else None
 
     def skip(row: int, why: str) -> None:
         omitted.append({"id": corpus.ids[row], "tokens": int(corpus.token_counts[row]),
@@ -343,20 +409,12 @@ def build_context(
             skip(int(row), "guardrail does not fit the budget")
 
     # 2. Gate: which chunks have earned a place?
-    confidence = "low"
-    eligible: list[int] = []
-    top_score = 0.0
+    confidence, eligible, bar, method, used = "low", [], 1.0, "best-guess", ""
+    top_score = float(scores.final[order[0]]) if order else 0.0
     if order:
-        top = order[0]
-        top_score = float(scores.final[top])
-        confidence = relevance_label(
-            relevance_evidence(scores.dense[top], scores.keyword[top]), config
-        )
-        if confidence == "low":
-            eligible = [top]                 # one flagged best guess, nothing more
-        else:
-            bar = config.context_min_score_ratio * top_score
-            eligible = [r for r in order[:_POOL_SIZE] if scores.final[r] >= bar]
+        confidence, eligible, bar, method, used = _gate(scores, order, config, calibration,
+                                                         coverage)
+    promised = list(eligible)            # the set the coverage promise is about
     eligible = [r for r in eligible if r not in packed]
 
     # Room for remembered facts is set aside before chunks are packed.
@@ -379,7 +437,7 @@ def build_context(
     # half the usual bar, strongest bond first, while room remains.
     if confidence != "low":
         bonded = neighbors(conn, config)
-        half_bar = 0.5 * config.context_min_score_ratio * top_score
+        half_bar = 0.5 * bar * top_score
         seen = set(packed) | set(eligible)
         extras: list[tuple[float, int, str]] = []
         for row in list(packed):
@@ -415,6 +473,8 @@ def build_context(
         "items": [item.public() for item in pack.items] + [m.public() for m in memories],
         "omitted": omitted,
         "sources": sorted({cid.split("::")[0] for cid in chunk_ids}),
+        "promise": _promise(scores, promised, pack, omitted, method, coverage,
+                            calibration, used, bar),
     }
     if confidence == "low" and order:
         result["note"] = (

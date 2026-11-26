@@ -75,7 +75,8 @@ class MoleculeConfig:
 
     # --- Context compiler (mol_context) --------------------------------------
     context_budget: int = 1200            # default token budget
-    context_min_score_ratio: float = 0.6  # chunks scoring below ratio × best are left out
+    context_min_score_ratio: float = 0.6  # without a calibration: chunks below ratio × best are left out
+    context_coverage: float = 0.9         # P(answer in context) the conformal gate targets; 0 = off
     context_excerpt: str = "head"         # how an overflowing chunk is cut: head | focus
     context_min_excerpt_tokens: int = 60  # never squeeze a chunk below this
     context_max_memories: int = 3

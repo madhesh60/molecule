@@ -76,22 +76,31 @@ def _load(path: Path) -> list[dict]:
 
 
 SETS = {
-    # name: (document to ingest, query file)
-    "agents_main": (ROOT / "AGENTS.md", ROOT / "eval_queries.json"),
-    "agents_adversarial": (ROOT / "AGENTS.md", ROOT / "eval_queries_adversarial.json"),
+    # name: (document to ingest, query file). AGENTS.md is a frozen snapshot so
+    # editing the live spec never moves a benchmark number.
+    "agents_main": (BENCH / "corpus" / "agents" / "AGENTS.md", ROOT / "eval_queries.json"),
+    "agents_adversarial": (
+        BENCH / "corpus" / "agents" / "AGENTS.md", ROOT / "eval_queries_adversarial.json"),
     "handbook_direct": (
         BENCH / "corpus" / "handbook.md", BENCH / "queries" / "handbook_direct.json"),
     "handbook_paraphrase": (
         BENCH / "corpus" / "handbook.md", BENCH / "queries" / "handbook_paraphrase.json"),
-    # Written after all tuning was frozen and scored exactly once.
-    "blind_direct": (
+    # The 0.2 blind set; a development set since 0.3.
+    "firmware_direct": (
         BENCH / "corpus" / "blind_firmware.md", BENCH / "queries" / "blind_direct.json"),
-    "blind_paraphrase": (
+    "firmware_paraphrase": (
         BENCH / "corpus" / "blind_firmware.md", BENCH / "queries" / "blind_paraphrase.json"),
+    # The 0.3 blind set: written before any 0.3 tuning, scored once.
+    "blind2_direct": (
+        BENCH / "corpus" / "blind_dataplatform.md", BENCH / "queries" / "blind2_direct.json"),
+    "blind2_paraphrase": (
+        BENCH / "corpus" / "blind_dataplatform.md",
+        BENCH / "queries" / "blind2_paraphrase.json"),
 }
+BLIND_SETS = {"blind2_direct", "blind2_paraphrase"}
 
 
-def run(src_override: str | None = None) -> dict:
+def run(src_override: str | None = None, names: set[str] | None = None) -> dict:
     if src_override:
         sys.path.insert(0, src_override)
     from molecule import Molecule
@@ -99,7 +108,8 @@ def run(src_override: str | None = None) -> dict:
     out: dict[str, dict] = {}
     by_doc: dict[Path, list[str]] = {}
     for name, (doc, _) in SETS.items():
-        by_doc.setdefault(doc, []).append(name)
+        if names is None or name in names:
+            by_doc.setdefault(doc, []).append(name)
 
     for doc, names in by_doc.items():
         tmp = Path(tempfile.mkdtemp(prefix="molecule_bench_"))
@@ -121,9 +131,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--json", help="write results to this file")
     parser.add_argument("--src", help="score a different checkout's src/ directory")
+    parser.add_argument("--sets", default="dev", help="dev | blind | all")
     args = parser.parse_args()
 
-    results = run(args.src)
+    chosen = {"dev": set(SETS) - BLIND_SETS, "blind": BLIND_SETS, "all": set(SETS)}[args.sets]
+    results = run(args.src, chosen)
     print(f"{'set':<22}{'n':>4}{'Hit@1':>8}{'Hit@3':>8}{'MRR@10':>8}")
     for name, r in results.items():
         print(f"{name:<22}{r['n']:>4}{r['hit_at_1']:>8.3f}{r['hit_at_3']:>8.3f}{r['mrr_at_10']:>8.3f}")

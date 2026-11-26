@@ -15,9 +15,9 @@
     },
     "agents_adversarial": {
       "n": 12,
-      "hit_at_1": 0.583,
+      "hit_at_1": 0.5,
       "hit_at_3": 0.917,
-      "mrr": 0.743,
+      "mrr": 0.701,
       "misses": [
         "which functions can an agent actually call over the wire"
       ],
@@ -71,7 +71,7 @@
       },
       "− heading boost": {
         "hit_at_3": 1.0,
-        "hit_at_1": 0.95
+        "hit_at_1": 1.0
       },
       "− query expansion": {
         "hit_at_3": 1.0,
@@ -89,7 +89,7 @@
     "agents_adversarial": {
       "full hybrid": {
         "hit_at_3": 0.917,
-        "hit_at_1": 0.583
+        "hit_at_1": 0.5
       },
       "− keyword signal": {
         "hit_at_3": 0.5,

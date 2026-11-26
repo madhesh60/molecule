@@ -152,10 +152,12 @@ def search(query: str, k: int, as_json: bool) -> None:
 @cli.command()
 @click.argument("query")
 @click.option("--budget", default=0, help="Token budget (default from config).")
+@click.option("--coverage", type=float, default=None,
+              help="Target P(answer in context), e.g. 0.9 (default from config; 0 = off).")
 @json_option
-def context(query: str, budget: int, as_json: bool) -> None:
+def context(query: str, budget: int, coverage: float | None, as_json: bool) -> None:
     """Compile ready-to-paste context for a query within a token budget."""
-    result = _mol().context(query, budget or None)
+    result = _mol().context(query, budget or None, coverage=coverage)
     if as_json:
         return _print_json(result)
     if "error" in result:
@@ -167,6 +169,15 @@ def context(query: str, budget: int, as_json: bool) -> None:
         + (f" · {len(result['omitted'])} omitted" if result["omitted"] else ""),
         err=True,
     )
+    click.echo(f"— promise: {_describe_promise(result['promise'])}", err=True)
+
+
+def _describe_promise(promise: dict) -> str:
+    if promise["method"] != "conformal":
+        return promise["why"]
+    status = "kept" if promise["kept"] else "NOT kept — " + promise["why"]
+    return (f"{promise['coverage']:.0%} coverage ({promise['category']} questions, "
+            f"{len(promise['set'])} section(s), {promise['set_tokens']} tokens) — {status}")
 
 
 @cli.command()
@@ -212,6 +223,31 @@ def feedback_stats_cmd() -> None:
     else:
         click.echo("No learned weights yet — use 'molecule feedback <chunk_id>'.")
     click.echo(f"Bonds: {s['bonds'] or 'none'}")
+
+
+@cli.command()
+@click.argument("queries_file", required=False, type=click.Path(exists=True))
+@click.option("--from-feedback", is_flag=True,
+              help="Fit on the questions agents marked useful with mol_feedback.")
+@json_option
+def calibrate(queries_file: str | None, from_feedback: bool, as_json: bool) -> None:
+    """Fit mol_context's coverage promise to this store's own questions."""
+    if not queries_file and not from_feedback:
+        _fail("give a labeled QUERIES_FILE (eval format) or --from-feedback")
+    queries = (json.loads(Path(queries_file).read_text(encoding="utf-8"))
+               if queries_file else None)
+    result = _mol().calibrate(queries)
+    if as_json:
+        return _print_json(result)
+    if "error" in result:
+        _fail(result["error"])
+    bars = ", ".join(f"{name} {bar:.3f}" for name, bar in result["bars_at_90"].items()
+                     if bar is not None)
+    click.echo(f"✓ Calibrated on {result['calibration_questions']} {result['source']} "
+               f"question(s) {result['per_category']}; bars at 90%: {bars or 'pooled'}")
+    skipped = {k: v for k, v in result["skipped"].items() if v}
+    if skipped:
+        click.echo(f"  skipped: {skipped}")
 
 
 # --- Memory ------------------------------------------------------------------------
@@ -283,6 +319,14 @@ def stats(as_json: bool) -> None:
         f"baseline over {life['sessions']} session(s) → {life['savings_pct']}% "
         f"(~${life['est_usd_saved']} saved)"
     )
+    observed = s["promise_audit"]
+    line = observed["verdict"]
+    if observed["observations"]:
+        low, high = observed["interval_95"]
+        line = (f"{observed['observed_coverage']:.0%} covered of "
+                f"{observed['promised_coverage']:.0%} promised over {observed['observations']} "
+                f"question(s), 95% CI {low:.0%}–{high:.0%} → {line}")
+    click.echo(f"Promise audit:   {line}")
 
 
 @cli.command()
@@ -330,6 +374,10 @@ def health(as_json: bool) -> None:
     click.echo(f"Chunks:   {h['chunks_indexed']} from {h['sources']} source(s)")
     click.echo(f"Memories: {h['active_memories']}")
     click.echo(f"Model:    {h['embedding_id']}   Tokenizer: {h['tokenizer']}")
+    calibration = h["calibration"]
+    click.echo("Promise:  " + (
+        f"calibrated ({calibration['source']}, {calibration['calibration_questions']} questions)"
+        if calibration else "no calibration for these settings (ratio rule)"))
     if h["stale_sources"]:
         click.echo(f"Stale:    {', '.join(h['stale_sources'])}  (run: molecule sync)")
 

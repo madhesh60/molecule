@@ -102,6 +102,19 @@ def test_removed_reference_removes_its_bond(store, tmp_path):
     assert (DEPLOY, ROLLBACK, "ref") not in _bonds(conn)
 
 
+def test_references_to_a_merged_section_still_resolve(conn, cfg, tmp_path):
+    """§2.3 is too small to stand alone and is merged into §2.2 — "see §2.3"
+    and its anchor must still lead there."""
+    doc = DOC + "\n### 2.3 Restores\n\nAsk the on-call.\n\n## 3. Misc\n\n" \
+        f"### 3.1 Notes\n\nRestores: see §2.3 and [restores](#23-restores). {PAD}\n"
+    path = tmp_path / "merged.md"
+    path.write_text(doc, encoding="utf-8")
+    ingest_file(path, conn, cfg)
+    backups = "merged.md::Handbook:2. Data:2.2 Backups"
+    notes = "merged.md::Handbook:3. Misc:3.1 Notes"
+    assert (notes, backups, "ref") in _bonds(conn)
+
+
 def test_links_to_another_file_resolve_to_its_chunks(conn, cfg, tmp_path):
     (tmp_path / "setup.md").write_text(f"# Setup\n\nInstall things. {PAD}\n", encoding="utf-8")
     (tmp_path / "readme.md").write_text(

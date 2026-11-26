@@ -53,7 +53,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-molecule = ["py.typed"]
+molecule = ["py.typed", "calibration.json"]
 
 [tool.ruff]
 line-length = 100

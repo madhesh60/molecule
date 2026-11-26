@@ -32,6 +32,7 @@ from itertools import combinations
 
 from molecule.config import MoleculeConfig
 from molecule.core.cache import versioned
+from molecule.core.markdown import inline_headings
 from molecule.db import utc_now, utc_now_iso
 
 STRUCTURAL_KINDS = ("ref", "continuation")
@@ -79,6 +80,13 @@ class _SourceMap:
                 if parent:
                     self.inside_number.setdefault(parent, row["chunk_id"])
             self.by_slug.setdefault(slugify(last), []).append(row["chunk_id"])
+            # A section merged into this chunk is still addressable by its own
+            # number ("§7.3") and anchor ("#73-dashboard-performance").
+            for heading in inline_headings(row["content"]):
+                inner = _heading_number(heading)
+                if inner:
+                    self.by_number.setdefault(inner, []).append(row["chunk_id"])
+                self.by_slug.setdefault(slugify(heading), []).append(row["chunk_id"])
 
     def number(self, ref: str) -> list[str]:
         if ref in self.by_number:
